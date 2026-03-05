@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>ULTILEDGER Pro</title>
+    
+    <!-- iPhone App Settings (PWA) -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="ULTILEDGER">
+    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/10149/10149458.png">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@fullcalendar/core@6.1.10/locales-all.global.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;700;900&display=swap');
+        :root { --primary: #6366f1; --expense: #f43f5e; --income: #10b981; }
+        
+        body { 
+            font-family: 'Plus Jakarta Sans', 'Noto Sans JP', sans-serif; 
+            background: #f8fafc; 
+            color: #1e293b; 
+            min-height: 100vh;
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+        
+        .glass-card { background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 1.5rem; box-shadow: 0 4px 20px -5px rgba(0, 0, 0, 0.05); }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; animation: fadeIn 0.3s ease-out; }
+        
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .nav-dock { 
+            position: fixed; 
+            bottom: calc(1.5rem + env(safe-area-inset-bottom)); 
+            left: 50%; 
+            transform: translateX(-50%); 
+            background: #1e293b; 
+            border-radius: 2rem; 
+            padding: 0.5rem; 
+            display: flex; 
+            gap: 0.25rem; 
+            z-index: 1000; 
+            width: 90%; 
+            max-width: 450px; 
+            box-shadow: 0 10px 30px -10px rgba(0,0,0,0.3);
+        }
+        
+        .nav-item { flex: 1; color: #94a3b8; padding: 0.75rem; border-radius: 1.5rem; transition: all 0.2s; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem; }
+        .nav-item span { font-size: 0.65rem; font-weight: 700; }
+        .nav-item.active { color: white; background: var(--primary); }
+        
+        #toast { position: fixed; top: calc(1.5rem + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%) translateY(-100px); background: #1e293b; color: white; padding: 0.75rem 1.5rem; border-radius: 1rem; font-weight: 700; z-index: 9999; transition: transform 0.3s ease; }
+        #toast.show { transform: translateX(-50%) translateY(0); }
+        
+        .chart-container { position: relative; height: 220px; width: 100%; }
+        .btn-toggle { padding: 4px 12px; border-radius: 20px; font-size: 10px; font-weight: 800; transition: all 0.2s; }
+        .btn-toggle.active { background: #6366f1; color: white; }
+        .btn-toggle.inactive { background: #f1f5f9; color: #94a3b8; }
+        
+        .fc .fc-toolbar-title { font-size: 1rem !important; font-weight: 900; }
+        .fc .fc-button { background: #6366f1 !important; border: none !important; border-radius: 8px !important; font-size: 0.7rem !important; font-weight: 700 !important; }
+        
+        .summary-badge { font-size: 10px; font-weight: 800; padding: 4px 8px; border-radius: 8px; }
+        html, body { overflow-x: hidden; touch-action: manipulation; }
+
+        /* Swipe to Delete Styles */
+        .history-item-container {
+            position: relative;
+            overflow: hidden;
+            border-radius: 1.5rem;
+            margin-bottom: 0.5rem;
+            touch-action: pan-y;
+        }
+        .history-item-content {
+            position: relative;
+            z-index: 2;
+            transition: transform 0.2s ease-out;
+            will-change: transform;
+        }
+        .swipe-delete-btn {
+            position: absolute;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            width: 80px;
+            background: #f43f5e;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1;
+            font-weight: 800;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body class="pb-32">
+
+    <div id="toast">Saved</div>
+
+    <!-- Header -->
+    <header class="p-4 flex justify-between items-center sticky top-0 z-[100] bg-white/90 backdrop-blur-md border-b border-slate-100">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-lg">
+                <i data-lucide="wallet" size="20"></i>
+            </div>
+            <div>
+                <h1 class="text-lg font-black italic leading-none">ULTI<span class="text-indigo-600">LEDGER</span></h1>
+                <div class="flex items-center mt-1">
+                    <button id="quick-mode-btn" onclick="toggleAppMode()" class="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-100 text-[9px] font-bold text-slate-500 uppercase tracking-tighter">
+                        <span id="current-mode-label">PRIVATE</span>
+                        <span id="sync-dot" class="w-1.5 h-1.5 bg-slate-400 rounded-full"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="flex items-center gap-2">
+            <span id="display-username" class="text-[10px] font-bold text-slate-400">Guest</span>
+            <button onclick="switchTab('settings')" class="w-9 h-9 flex items-center justify-center rounded-xl bg-slate-50 text-slate-400">
+                <i data-lucide="user" size="18"></i>
+            </button>
+        </div>
+    </header>
+
+    <main class="max-w-xl mx-auto px-4 mt-4 space-y-6">
+        
+        <!-- Tab: Input -->
+        <div id="tab-input" class="tab-content active space-y-4">
+            <section class="glass-card p-5 bg-slate-900 text-white">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="text-[9px] font-bold opacity-50 uppercase tracking-widest mb-1 t-assets">総資産</p>
+                        <div class="flex items-baseline gap-1">
+                            <span class="text-xs font-bold opacity-60">¥</span>
+                            <h2 id="total-assets" class="text-2xl font-black">0</h2>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <p class="text-[9px] font-bold opacity-50 uppercase tracking-widest mb-1 t-monthly-bal">今月の収支</p>
+                        <div class="flex items-baseline justify-end gap-1">
+                            <span class="text-[10px] font-bold opacity-60">¥</span>
+                            <h2 id="monthly-balance" class="text-lg font-black">0</h2>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="glass-card p-6 space-y-5">
+                <div class="flex gap-2 p-1 bg-slate-100 rounded-xl">
+                    <button onclick="setEntryType('expense')" id="type-exp" class="flex-1 py-2 rounded-lg font-bold text-xs bg-white shadow-sm text-indigo-600 t-btn-exp">支出</button>
+                    <button onclick="setEntryType('income')" id="type-inc" class="flex-1 py-2 rounded-lg font-bold text-xs text-slate-400 t-btn-inc">収入</button>
+                </div>
+
+                <div class="relative py-4 text-center">
+                    <span class="absolute left-4 top-1/2 -translate-y-1/2 text-3xl font-black text-slate-200">¥</span>
+                    <input type="number" id="input-amount" inputmode="numeric" placeholder="0" class="w-full text-5xl font-black text-center bg-transparent outline-none placeholder-slate-100 focus:text-indigo-600">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label class="text-[9px] font-bold text-slate-400 uppercase ml-1 t-label-cat">カテゴリー</label>
+                        <select id="input-category" class="w-full p-3 rounded-xl bg-slate-50 border-none font-bold text-sm outline-none appearance-none"></select>
+                    </div>
+                    <div class="space-y-1">
+                        <label class="text-[9px] font-bold text-slate-400 uppercase ml-1 t-label-method">支払い方法</label>
+                        <select id="input-method" class="w-full p-3 rounded-xl bg-slate-50 border-none font-bold text-sm outline-none appearance-none"></select>
+                    </div>
+                </div>
+                <div class="space-y-1">
+                    <label class="text-[9px] font-bold text-slate-400 uppercase ml-1 t-label-date">日付</label>
+                    <input type="date" id="input-date" class="w-full p-3 rounded-xl bg-slate-50 border-none font-bold text-sm outline-none">
+                </div>
+
+                <button onclick="handleSave()" class="w-full bg-indigo-600 text-white font-black py-4 rounded-xl shadow-lg flex items-center justify-center gap-2 active:scale-95 transition-transform">
+                    <i data-lucide="plus" size="18"></i>
+                    <span class="t-btn-save">記録を保存</span>
+                </button>
+            </section>
+        </div>
+
+        <!-- Tab: History -->
+        <div id="tab-history" class="tab-content space-y-4">
+            <div class="glass-card overflow-hidden bg-white"><div id="calendar"></div></div>
+            <div id="history-list" class="space-y-2 pb-4"></div>
+        </div>
+
+        <!-- Tab: Analytics -->
+        <div id="tab-analytics" class="tab-content space-y-4 pb-10">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <section class="glass-card p-5 bg-white space-y-4">
+                    <h3 class="font-black text-xs flex items-center gap-2 t-ana-cat"><i data-lucide="pie-chart" class="text-rose-500" size="14"></i>カテゴリー別支出</h3>
+                    <div class="chart-container"><canvas id="expenseChart"></canvas></div>
+                </section>
+                <section class="glass-card p-5 bg-white space-y-4">
+                    <h3 class="font-black text-xs flex items-center gap-2 t-ana-method"><i data-lucide="wallet" class="text-blue-500" size="14"></i>支払い方法別支出</h3>
+                    <div class="chart-container"><canvas id="methodChart"></canvas></div>
+                </section>
+            </div>
+
+            <section class="glass-card p-6 bg-white space-y-4">
+                <div class="flex flex-col gap-3">
+                    <div class="flex justify-between items-center">
+                        <h3 class="font-black text-xs flex items-center gap-2 t-ana-trend"><i data-lucide="bar-chart-3" class="text-indigo-500" size="14"></i>収支推移</h3>
+                        <div class="flex gap-1 bg-slate-100 p-1 rounded-lg">
+                            <button onclick="setTrendScale('week')" id="scale-week" class="btn-toggle inactive">WEEK</button>
+                            <button onclick="setTrendScale('month')" id="scale-month" class="btn-toggle active">MONTH</button>
+                            <button onclick="setTrendScale('year')" id="scale-year" class="btn-toggle inactive">YEAR</button>
+                        </div>
+                    </div>
+                    <div id="trend-summary" class="flex flex-wrap gap-2 pt-1">
+                        <div class="flex items-center gap-1.5 bg-emerald-50 text-emerald-600 summary-badge">
+                            <i data-lucide="trending-up" size="10"></i>
+                            <span class="t-sum-inc">収入</span>: <span id="trend-sum-inc">¥0</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 bg-rose-50 text-rose-600 summary-badge">
+                            <i data-lucide="trending-down" size="10"></i>
+                            <span class="t-sum-exp">支出</span>: <span id="trend-sum-exp">¥0</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 bg-slate-900 text-white summary-badge">
+                            <i data-lucide="scale" size="10"></i>
+                            <span class="t-sum-bal">純収支</span>: <span id="trend-sum-total">¥0</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="chart-container"><canvas id="balanceChart"></canvas></div>
+            </section>
+        </div>
+
+        <!-- Tab: Settings -->
+        <div id="tab-settings" class="tab-content space-y-6">
+            <section class="glass-card p-6 bg-white space-y-4">
+                <div class="flex items-center gap-3"><i data-lucide="settings" class="text-indigo-600"></i><h3 class="font-black text-sm t-set-base">基本設定・同期</h3></div>
+                <div class="space-y-3">
+                    <div class="grid grid-cols-2 gap-2">
+                        <select onchange="updateLang(this.value)" id="setting-lang" class="p-3 rounded-xl bg-slate-50 font-bold text-xs outline-none">
+                            <option value="ja">日本語</option>
+                            <option value="en">English</option>
+                        </select>
+                        <input type="text" id="setting-username" placeholder="名前" onchange="updateUsername(this.value)" class="p-3 rounded-xl bg-slate-50 font-bold text-xs outline-none">
+                    </div>
+                    <div class="flex gap-2">
+                        <input type="text" id="setting-sid" placeholder="共有ID (同期用)" class="flex-1 p-3 rounded-xl bg-slate-50 font-bold text-xs outline-none">
+                        <button onclick="updateSharedId()" class="bg-indigo-600 text-white px-4 rounded-xl text-[10px] font-bold t-apply">適用</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="glass-card p-6 bg-white space-y-4">
+                <div class="flex items-center gap-3 border-b pb-3"><i data-lucide="credit-card" class="text-indigo-600"></i><h3 class="font-black text-sm t-set-card">クレジットカード管理</h3></div>
+                <div id="card-list" class="space-y-2"></div>
+                <div class="grid grid-cols-1 gap-2">
+                    <input type="text" id="add-card-name" placeholder="カード名" class="p-3 rounded-xl bg-slate-50 text-[10px] font-bold outline-none t-ph-card">
+                    <div class="flex gap-2">
+                        <input type="number" id="add-card-close" placeholder="締日" class="w-1/2 p-3 rounded-xl bg-slate-50 text-[10px] font-bold outline-none t-ph-close">
+                        <input type="number" id="add-card-pay" placeholder="払日" class="w-1/2 p-3 rounded-xl bg-slate-50 text-[10px] font-bold outline-none t-ph-pay">
+                    </div>
+                    <div class="space-y-1">
+                        <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">引き落とし口座</label>
+                        <select id="add-card-bank" class="w-full p-3 rounded-xl bg-slate-50 text-[10px] font-bold outline-none"></select>
+                    </div>
+                </div>
+                <button onclick="addCard()" class="w-full py-3 bg-indigo-100 text-indigo-600 rounded-xl text-[10px] font-black t-btn-addcard">+ カードを追加</button>
+            </section>
+
+            <section class="glass-card p-6 bg-white space-y-4">
+                <div class="flex items-center gap-3 border-b pb-3"><i data-lucide="tags" class="text-indigo-600"></i><h3 class="font-black text-sm t-set-cat">カテゴリー管理</h3></div>
+                <div class="space-y-4">
+                    <div>
+                        <p class="text-[9px] font-black text-slate-400 uppercase mb-2 t-label-exp-cat">支出カテゴリー</p>
+                        <div id="cat-list-exp" class="flex flex-wrap gap-2 mb-2"></div>
+                        <div class="flex gap-2">
+                            <input type="text" id="add-cat-exp" class="flex-1 p-2 rounded-lg bg-slate-50 text-xs outline-none font-bold">
+                            <button onclick="addCategory('expense')" class="bg-slate-200 p-2 rounded-lg"><i data-lucide="plus" size="14"></i></button>
+                        </div>
+                    </div>
+                    <div class="border-t pt-4">
+                        <p class="text-[9px] font-black text-slate-400 uppercase mb-2 t-label-inc-cat">収入カテゴリー</p>
+                        <div id="cat-list-inc" class="flex flex-wrap gap-2 mb-2"></div>
+                        <div class="flex gap-2">
+                            <input type="text" id="add-cat-inc" class="flex-1 p-2 rounded-lg bg-slate-50 text-xs outline-none font-bold">
+                            <button onclick="addCategory('income')" class="bg-slate-200 p-2 rounded-lg"><i data-lucide="plus" size="14"></i></button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="glass-card p-6 bg-white space-y-4">
+                <div class="flex items-center gap-3 border-b pb-3"><i data-lucide="landmark" class="text-indigo-600"></i><h3 class="font-black text-sm t-set-bank">資産・口座</h3></div>
+                <div id="bank-list" class="space-y-2"></div>
+                <div class="grid grid-cols-2 gap-2">
+                    <input type="text" id="add-bank-name" placeholder="名称" class="p-3 rounded-xl bg-slate-50 text-xs font-bold outline-none t-ph-name">
+                    <input type="number" id="add-bank-balance" placeholder="初期残高" class="p-3 rounded-xl bg-slate-50 text-xs font-bold outline-none t-ph-bal">
+                </div>
+                <button onclick="addBank()" class="w-full py-3 bg-indigo-600 text-white rounded-xl text-[10px] font-black t-btn-addbank">+ 口座を追加</button>
+            </section>
+        </div>
+    </main>
+
+    <nav class="nav-dock">
+        <button onclick="switchTab('input')" id="nav-input" class="nav-item active"><i data-lucide="plus-circle" size="20"></i><span class="t-nav-in">入力</span></button>
+        <button onclick="switchTab('history')" id="nav-history" class="nav-item"><i data-lucide="calendar" size="20"></i><span class="t-nav-hist">履歴</span></button>
+        <button onclick="switchTab('analytics')" id="nav-analytics" class="nav-item"><i data-lucide="bar-chart-2" size="20"></i><span class="t-nav-ana">分析</span></button>
+        <button onclick="switchTab('settings')" id="nav-settings" class="nav-item"><i data-lucide="settings" size="20"></i><span class="t-nav-set">設定</span></button>
+    </nav>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, collection, onSnapshot, addDoc, deleteDoc, Timestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'ultra-ledger-v1';
+
+        const i18n = {
+            ja: {
+                "t-assets": "総資産", "t-monthly-bal": "今月の収支", "t-btn-exp": "支出", "t-btn-inc": "収入",
+                "t-label-cat": "カテゴリー", "t-label-method": "支払い/入金方法", "t-label-date": "日付",
+                "t-btn-save": "記録を保存", "t-ana-cat": "カテゴリー別支出", "t-ana-method": "支払い方法別支出",
+                "t-ana-trend": "収支推移", "t-set-base": "基本・同期設定", "t-set-card": "クレジットカード管理",
+                "t-set-cat": "カテゴリー管理", "t-set-bank": "資産・口座", "t-nav-in": "入力", "t-nav-hist": "履歴",
+                "t-nav-ana": "分析", "t-nav-set": "設定", "t-btn-addcard": "+ カードを追加",
+                "t-label-exp-cat": "支出カテゴリー", "t-label-inc-cat": "収入カテゴリー",
+                "t-btn-addbank": "+ 口座を追加", "t-apply": "適用", "t-ph-card": "カード名",
+                "t-ph-close": "締日", "t-ph-pay": "払日", "t-ph-name": "名称", "t-ph-bal": "初期残高",
+                "msg-saved": "保存しました", "msg-shared": "共有モード", "msg-private": "プライベートモード",
+                "msg-del-confirm": "削除しますか？", "by": "担当:", "total": "合計", "income": "収入", "expense": "支出",
+                "t-sum-bal": "純収支", "t-sum-inc": "収入合計", "t-sum-exp": "支出合計", "t-delete": "削除"
+            },
+            en: {
+                "t-assets": "Net Worth", "t-monthly-bal": "Monthly Balance", "t-btn-exp": "Expense", "t-btn-inc": "Income",
+                "t-label-cat": "Category", "t-label-method": "Payment Method", "t-label-date": "Date",
+                "t-btn-save": "Save Record", "t-ana-cat": "Expenses by Category", "t-ana-method": "Expenses by Method",
+                "t-ana-trend": "Balance Trend", "t-set-base": "Sync & Identity", "t-set-card": "Credit Cards",
+                "t-set-cat": "Manage Categories", "t-set-bank": "Assets & Accounts", "t-nav-in": "Input", "t-nav-hist": "History",
+                "t-nav-ana": "Analysis", "t-nav-set": "Settings", "t-btn-addcard": "+ Add Credit Card",
+                "t-label-exp-cat": "Expense Categories", "t-label-inc-cat": "Income Categories",
+                "t-btn-addbank": "+ Add Account", "t-apply": "Apply", "t-ph-card": "Card Name",
+                "t-ph-close": "Close Day", "t-ph-pay": "Pay Day", "t-ph-name": "Name", "t-ph-bal": "Initial Balance",
+                "msg-saved": "Saved Successfully", "msg-shared": "Shared Mode", "msg-private": "Private Mode",
+                "msg-del-confirm": "Delete this record?", "by": "by", "total": "Total", "income": "Income", "expense": "Expense",
+                "t-sum-bal": "Net Balance", "t-sum-inc": "Total Income", "t-sum-exp": "Total Expense", "t-delete": "Delete"
+            }
+        };
+
+        let state = {
+            user: null, mode: localStorage.getItem('kb_mode') || 'private', sid: localStorage.getItem('kb_sid') || '',
+            username: localStorage.getItem('kb_user') || 'Guest', lang: localStorage.getItem('kb_lang') || 'ja',
+            records: [], trendScale: 'month',
+            settings: {
+                banks: [{ name: '現金', balance: 0 }],
+                cards: [{ name: 'Visa Gold', closingDay: 15, paymentDay: 10, linkedBank: '現金' }],
+                otherMethods: ['PayPay', 'LINE Pay'],
+                categories_expense: ['食費', '日用品', '交通費', '趣味', '住居費'],
+                categories_income: ['給与', '賞与', '副業', '売却']
+            },
+            currentType: 'expense', unsub: { config: null, records: null }
+        };
+
+        let charts = { expense: null, method: null, balance: null };
+
+        // --- Core Functions ---
+        window.updateLang = (l) => {
+            state.lang = l;
+            localStorage.setItem('kb_lang', l);
+            applyI18n();
+            renderSelectors();
+            renderHistory();
+            initCalendar();
+            if(charts.expense || charts.balance) renderCharts();
+        };
+
+        function applyI18n() {
+            const strings = i18n[state.lang];
+            Object.keys(strings).forEach(key => {
+                document.querySelectorAll('.' + key).forEach(el => { el.innerText = strings[key]; });
+            });
+            document.getElementById('add-card-name').placeholder = strings["t-ph-card"];
+            document.getElementById('add-card-close').placeholder = strings["t-ph-close"];
+            document.getElementById('add-card-pay').placeholder = strings["t-ph-pay"];
+            document.getElementById('add-bank-name').placeholder = strings["t-ph-name"];
+            document.getElementById('add-bank-balance').placeholder = strings["t-ph-bal"];
+            document.getElementById('setting-lang').value = state.lang;
+            updateModeUI();
+            lucide.createIcons();
+        }
+
+        window.toggleAppMode = () => {
+            if (!state.sid && state.mode === 'private') { 
+                showToast(state.lang === 'ja' ? "共有IDを設定してください" : "Set Shared ID first"); 
+                switchTab('settings'); return; 
+            }
+            state.mode = state.mode === 'private' ? 'shared' : 'private';
+            localStorage.setItem('kb_mode', state.mode);
+            updateModeUI();
+            initSync();
+            showToast(state.lang === 'ja' ? `モード: ${state.mode === 'shared' ? '共有' : '非公開'}` : `Mode: ${state.mode.toUpperCase()}`);
+        };
+
+        window.updateUsername = (val) => {
+            state.username = val;
+            localStorage.setItem('kb_user', val);
+            document.getElementById('display-username').innerText = val;
+        };
+
+        window.updateSharedId = () => {
+            const sid = document.getElementById('setting-sid').value.trim();
+            state.sid = sid; localStorage.setItem('kb_sid', sid);
+            if (!sid) { state.mode = 'private'; localStorage.setItem('kb_mode', 'private'); }
+            updateModeUI(); initSync(); showToast(i18n[state.lang]["msg-saved"]);
+        };
+
+        window.switchTab = (id) => {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.getElementById(`tab-${id}`).classList.add('active');
+            document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+            document.getElementById(`nav-${id}`).classList.add('active');
+            if(id === 'analytics') renderCharts();
+            if(id === 'history') initCalendar();
+            lucide.createIcons();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        window.setEntryType = (type) => {
+            state.currentType = type;
+            const isExp = type === 'expense';
+            document.getElementById('type-exp').className = isExp ? "flex-1 py-2 rounded-lg font-bold text-xs bg-white shadow-sm text-indigo-600" : "flex-1 py-2 rounded-lg font-bold text-xs text-slate-400";
+            document.getElementById('type-inc').className = !isExp ? "flex-1 py-2 rounded-lg font-bold text-xs bg-white shadow-sm text-emerald-600" : "flex-1 py-2 rounded-lg font-bold text-xs text-slate-400";
+            renderSelectors();
+        };
+
+        // --- Data handling ---
+        async function init() {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) { await signInWithCustomToken(auth, __initial_auth_token); } else { await signInAnonymously(auth); }
+            onAuthStateChanged(auth, u => {
+                if (u) {
+                    state.user = u;
+                    updateModeUI(); applyI18n(); initSync();
+                    document.getElementById('input-date').valueAsDate = new Date();
+                    document.getElementById('setting-sid').value = state.sid;
+                    document.getElementById('setting-username').value = state.username;
+                    document.getElementById('display-username').innerText = state.username;
+                }
+            });
+        }
+
+        function getBaseDoc() {
+            return (state.mode === 'shared' && state.sid) 
+                ? doc(db, 'artifacts', appId, 'public', 'data', `shared_${state.sid}`)
+                : doc(db, 'artifacts', appId, 'users', state.user.uid, 'settings', 'v1');
+        }
+
+        function initSync() {
+            if (state.unsub.config) state.unsub.config();
+            if (state.unsub.records) state.unsub.records();
+            const base = getBaseDoc();
+            state.unsub.config = onSnapshot(base, s => {
+                if (s.exists()) { 
+                    state.settings = { ...state.settings, ...s.data() }; 
+                    renderSettings(); renderSelectors(); refreshTotal(); 
+                } else { saveSettings(); }
+            }, e => console.error(e));
+            state.unsub.records = onSnapshot(collection(base, 'records'), s => {
+                state.records = s.docs.map(d => ({ id: d.id, ...d.data() }));
+                renderHistory(); refreshTotal(); initCalendar();
+                if(document.getElementById('tab-analytics').classList.contains('active')) renderCharts();
+            }, e => console.error(e));
+        }
+
+        async function saveSettings() { if (!state.user) return; await setDoc(getBaseDoc(), state.settings, { merge: true }); }
+
+        window.handleSave = async () => {
+            const amt = parseInt(document.getElementById('input-amount').value);
+            const cat = document.getElementById('input-category').value;
+            const method = document.getElementById('input-method').value;
+            const date = document.getElementById('input-date').value;
+            if(!amt || !date) return;
+
+            const card = state.settings.cards.find(c => c.name === method);
+            const bank = state.settings.banks.find(b => b.name === (card ? card.linkedBank : method));
+            
+            if (bank) {
+                bank.balance += (state.currentType === 'expense' ? -amt : amt);
+            }
+            
+            await saveSettings();
+            await addDoc(collection(getBaseDoc(), 'records'), {
+                amount: amt, category: cat, method: method, date, type: state.currentType, user: state.username, createdAt: Timestamp.now()
+            });
+            document.getElementById('input-amount').value = '';
+            showToast(i18n[state.lang]["msg-saved"]); switchTab('history');
+        };
+
+        window.handleDelete = async (id) => {
+            if(!confirm(i18n[state.lang]["msg-del-confirm"])) return;
+            
+            const record = state.records.find(r => r.id === id);
+            if (!record) return;
+
+            const { amount, method, type } = record;
+            const card = state.settings.cards.find(c => c.name === method);
+            const bank = state.settings.banks.find(b => b.name === (card ? card.linkedBank : method));
+            
+            if (bank) {
+                bank.balance += (type === 'expense' ? amount : -amount);
+                await saveSettings();
+            }
+
+            try {
+                await deleteDoc(doc(collection(getBaseDoc(), 'records'), id));
+                showToast(state.lang === 'ja' ? '削除しました' : 'Deleted');
+            } catch (e) {
+                console.error("Delete Error:", e);
+                showToast("Error");
+            }
+        };
+
+        window.setTrendScale = (scale) => {
+            state.trendScale = scale;
+            ['week', 'month', 'year'].forEach(s => {
+                const el = document.getElementById(`scale-${s}`);
+                el.className = `btn-toggle ${s === scale ? 'active' : 'inactive'}`;
+            });
+            renderCharts();
+        };
+
+        function renderCharts() {
+            const now = new Date();
+            const currPrefix = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+            const currRecords = state.records.filter(r => r.date.startsWith(currPrefix) && r.type === 'expense');
+
+            const catMap = {}; currRecords.forEach(r => catMap[r.category] = (catMap[r.category] || 0) + r.amount);
+            if(charts.expense) charts.expense.destroy();
+            charts.expense = new Chart(document.getElementById('expenseChart'), {
+                type: 'doughnut',
+                data: { labels: Object.keys(catMap), datasets: [{ data: Object.values(catMap), backgroundColor: ['#6366f1', '#f43f5e', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899'] }] },
+                options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 8, font: { size: 9 } } } } }
+            });
+
+            const methodMap = {}; currRecords.forEach(r => methodMap[r.method] = (methodMap[r.method] || 0) + r.amount);
+            if(charts.method) charts.method.destroy();
+            charts.method = new Chart(document.getElementById('methodChart'), {
+                type: 'doughnut',
+                data: { labels: Object.keys(methodMap), datasets: [{ data: Object.values(methodMap), backgroundColor: ['#3b82f6', '#8b5cf6', '#ec4899', '#f97316', '#22c55e'] }] },
+                options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 8, font: { size: 9 } } } } }
+            });
+
+            let labels = [], incData = [], expData = [];
+            if(state.trendScale === 'month') {
+                for(let i=5; i>=0; i--) {
+                    const d = new Date(); d.setMonth(d.getMonth() - i);
+                    const p = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+                    labels.push(`${d.getMonth()+1}${state.lang === 'ja' ? '月' : 'M'}`);
+                    incData.push(state.records.filter(r => r.type === 'income' && r.date.startsWith(p)).reduce((a,b)=>a+b.amount,0));
+                    expData.push(state.records.filter(r => r.type === 'expense' && r.date.startsWith(p)).reduce((a,b)=>a+b.amount,0));
+                }
+            } else if(state.trendScale === 'week') {
+                for(let i=6; i>=0; i--) {
+                    const d = new Date(); d.setDate(d.getDate() - i);
+                    const p = d.toISOString().split('T')[0];
+                    labels.push(`${d.getMonth()+1}/${d.getDate()}`);
+                    incData.push(state.records.filter(r => r.type === 'income' && r.date === p).reduce((a,b)=>a+b.amount,0));
+                    expData.push(state.records.filter(r => r.type === 'expense' && r.date === p).reduce((a,b)=>a+b.amount,0));
+                }
+            } else {
+                for(let i=2; i>=0; i--) {
+                    const y = now.getFullYear() - i;
+                    labels.push(`${y}${state.lang === 'ja' ? '年' : 'Y'}`);
+                    incData.push(state.records.filter(r => r.type === 'income' && r.date.startsWith(y)).reduce((a,b)=>a+b.amount,0));
+                    expData.push(state.records.filter(r => r.type === 'expense' && r.date.startsWith(y)).reduce((a,b)=>a+b.amount,0));
+                }
+            }
+
+            const sumInc = incData.reduce((a,b)=>a+b, 0);
+            const sumExp = expData.reduce((a,b)=>a+b, 0);
+            const sumTotal = sumInc - sumExp;
+
+            document.getElementById('trend-sum-inc').innerText = `¥${sumInc.toLocaleString()}`;
+            document.getElementById('trend-sum-exp').innerText = `¥${sumExp.toLocaleString()}`;
+            document.getElementById('trend-sum-total').innerText = `¥${sumTotal.toLocaleString()}`;
+
+            if(charts.balance) charts.balance.destroy();
+            charts.balance = new Chart(document.getElementById('balanceChart'), {
+                type: 'bar',
+                data: { labels, datasets: [
+                    { label: i18n[state.lang]["income"], data: incData, backgroundColor: '#10b981', borderRadius: 4 }, 
+                    { label: i18n[state.lang]["expense"], data: expData, backgroundColor: '#f43f5e', borderRadius: 4 }
+                ]},
+                options: { 
+                    maintainAspectRatio: false, 
+                    scales: { y: { ticks: { font: { size: 8 } }, grid: { display: false } }, x: { ticks: { font: { size: 8 } }, grid: { display: false } } },
+                    plugins: { legend: { display: true, position: 'top', labels: { boxWidth: 10, font: { size: 9, weight: 'bold' }, padding: 15 } } }
+                }
+            });
+        }
+
+        window.addCard = async () => {
+            const name = document.getElementById('add-card-name').value;
+            const close = parseInt(document.getElementById('add-card-close').value) || 0;
+            const pay = parseInt(document.getElementById('add-card-pay').value) || 0;
+            const linkedBank = document.getElementById('add-card-bank').value;
+            if(!name) return;
+            state.settings.cards.push({ name, closingDay: close, paymentDay: pay, linkedBank });
+            await saveSettings();
+            ['add-card-name', 'add-card-close', 'add-card-pay', 'add-card-bank'].forEach(id => document.getElementById(id).value = '');
+        };
+
+        window.removeCard = async (i) => { if(confirm(i18n[state.lang]["msg-del-confirm"])) { state.settings.cards.splice(i, 1); await saveSettings(); } };
+
+        window.addBank = async () => {
+            const name = document.getElementById('add-bank-name').value;
+            const bal = parseInt(document.getElementById('add-bank-balance').value) || 0;
+            if(!name) return;
+            state.settings.banks.push({ name, balance: bal });
+            await saveSettings();
+            ['add-bank-name', 'add-bank-balance'].forEach(id => document.getElementById(id).value = '');
+        };
+
+        window.removeBank = async (i) => { if(confirm(i18n[state.lang]["msg-del-confirm"])) { state.settings.banks.splice(i, 1); await saveSettings(); } };
+
+        window.addCategory = async (type) => {
+            const input = document.getElementById(`add-cat-${type === 'expense' ? 'exp' : 'inc'}`);
+            if(!input.value.trim()) return;
+            state.settings[`categories_${type}`].push(input.value.trim());
+            await saveSettings();
+            input.value = '';
+        };
+
+        window.removeCategory = async (type, i) => { state.settings[`categories_${type}`].splice(i, 1); await saveSettings(); };
+
+        function updateModeUI() {
+            const isShared = state.mode === 'shared';
+            const strings = i18n[state.lang];
+            document.getElementById('current-mode-label').innerText = isShared ? strings["msg-shared"].toUpperCase() : strings["msg-private"].toUpperCase();
+            document.getElementById('sync-dot').className = `w-1.5 h-1.5 rounded-full ${isShared ? 'bg-indigo-500 animate-pulse' : 'bg-slate-400'}`;
+            document.getElementById('quick-mode-btn').className = `flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-tighter ${isShared ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-500'}`;
+        }
+
+        function renderSettings() {
+            const listExp = document.getElementById('cat-list-exp');
+            const listInc = document.getElementById('cat-list-inc');
+            const bankList = document.getElementById('bank-list');
+            const cardList = document.getElementById('card-list');
+            const cardBankSelect = document.getElementById('add-card-bank');
+
+            const catHtml = (type) => state.settings[`categories_${type}`].map((c, i) => `<div class="px-2 py-1 bg-slate-100 rounded text-[10px] font-bold flex items-center gap-1">${c}<button onclick="removeCategory('${type}', ${i})" class="text-slate-400 hover:text-rose-500">×</button></div>`).join('');
+            listExp.innerHTML = catHtml('expense');
+            listInc.innerHTML = catHtml('income');
+
+            bankList.innerHTML = state.settings.banks.map((b, i) => `<div class="flex justify-between items-center p-3 bg-slate-50 rounded-xl"><div class="flex flex-col"><span class="text-xs font-bold">${b.name}</span><span class="text-[10px] text-indigo-600 font-bold">¥${b.balance.toLocaleString()}</span></div><button onclick="removeBank(${i})" class="text-slate-300"><i data-lucide="trash-2" size="14"></i></button></div>`).join('');
+            
+            cardList.innerHTML = state.settings.cards.map((c, i) => `
+                <div class="flex justify-between items-center p-3 bg-slate-50 rounded-xl">
+                    <div class="flex flex-col">
+                        <span class="text-xs font-bold">${c.name}</span>
+                        <div class="flex items-center gap-2">
+                            <span class="text-[9px] text-slate-400">${state.lang==='ja'?'締':'Close'}: ${c.closingDay} / ${state.lang==='ja'?'払':'Pay'}: ${c.paymentDay}</span>
+                            ${c.linkedBank ? `<span class="px-1.5 bg-indigo-50 text-indigo-500 text-[8px] rounded font-bold uppercase">${c.linkedBank}</span>` : ''}
+                        </div>
+                    </div>
+                    <button onclick="removeCard(${i})" class="text-slate-300"><i data-lucide="trash-2" size="14"></i></button>
+                </div>
+            `).join('');
+
+            const currentBankVal = cardBankSelect.value;
+            cardBankSelect.innerHTML = `<option value="">(紐づけなし)</option>` + state.settings.banks.map(b => `<option value="${b.name}">${b.name}</option>`).join('');
+            cardBankSelect.value = currentBankVal;
+
+            lucide.createIcons();
+        }
+
+        function renderSelectors() {
+            const cat = document.getElementById('input-category');
+            const method = document.getElementById('input-method');
+            const cats = state.currentType === 'expense' ? state.settings.categories_expense : state.settings.categories_income;
+            cat.innerHTML = cats.map(c => `<option value="${c}">${c}</option>`).join('');
+            
+            const gAssets = state.lang === 'ja' ? '資産・現金' : 'Assets';
+            const gCards = state.lang === 'ja' ? 'カード' : 'Cards';
+            const gOther = state.lang === 'ja' ? 'その他' : 'Other';
+
+            method.innerHTML = `
+                <optgroup label="${gAssets}">${state.settings.banks.map(b => `<option value="${b.name}">${b.name}</option>`).join('')}</optgroup>
+                <optgroup label="${gCards}">${state.settings.cards.map(c => `<option value="${c.name}">${c.name}</option>`).join('')}</optgroup>
+                <optgroup label="${gOther}">${state.settings.otherMethods.map(m => `<option value="${m}">${m}</option>`).join('')}</optgroup>
+            `;
+        }
+
+        function refreshTotal() {
+            const sum = state.settings.banks.reduce((a, b) => a + (b.balance || 0), 0);
+            document.getElementById('total-assets').innerText = sum.toLocaleString();
+            const now = new Date();
+            const p = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+            const inc = state.records.filter(r => r.type === 'income' && r.date.startsWith(p)).reduce((a, b) => a + b.amount, 0);
+            const exp = state.records.filter(r => r.type === 'expense' && r.date.startsWith(p)).reduce((a, b) => a + b.amount, 0);
+            const bal = inc - exp;
+            const el = document.getElementById('monthly-balance');
+            el.innerText = (bal >= 0 ? '+' : '') + bal.toLocaleString();
+            el.className = `text-lg font-black ${bal >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+        }
+
+        function renderHistory() {
+            const list = document.getElementById('history-list');
+            const sorted = [...state.records].sort((a,b) => new Date(b.date) - new Date(a.date));
+            const strings = i18n[state.lang];
+            list.innerHTML = sorted.map(r => `
+                <div class="history-item-container" id="item-${r.id}">
+                    <div class="swipe-delete-btn" onclick="handleDelete('${r.id}')">${strings["t-delete"]}</div>
+                    <div class="history-item-content glass-card p-4 flex justify-between items-center bg-white" 
+                         ontouchstart="handleTouchStart(event, '${r.id}')" 
+                         ontouchmove="handleTouchMove(event, '${r.id}')" 
+                         ontouchend="handleTouchEnd(event, '${r.id}')">
+                        <div class="flex items-center gap-3">
+                            <div class="w-8 h-8 ${r.type === 'expense' ? 'bg-rose-50 text-rose-500' : 'bg-emerald-50 text-emerald-500'} rounded-lg flex items-center justify-center">
+                                <i data-lucide="${r.type === 'expense' ? 'minus' : 'plus'}" size="14"></i>
+                            </div>
+                            <div>
+                                <p class="text-xs font-bold">${r.category} <span class="text-[10px] text-slate-400 font-normal">@ ${r.method}</span></p>
+                                <p class="text-[8px] text-slate-400 font-bold uppercase">${r.date} ${strings["by"]} ${r.user}</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <p class="font-black text-sm ${r.type === 'expense' ? 'text-slate-900' : 'text-emerald-600'}">${r.type === 'expense' ? '-' : '+'}¥${r.amount.toLocaleString()}</p>
+                            <button onclick="handleDelete('${r.id}')" class="text-slate-200 hover:text-rose-500 transition-colors">
+                                <i data-lucide="trash-2" size="14"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        // --- Swipe Logic ---
+        let touchStartX = 0;
+        let currentSwipeId = null;
+
+        window.handleTouchStart = (e, id) => {
+            touchStartX = e.touches[0].clientX;
+            currentSwipeId = id;
+            // 他のスワイプをリセット
+            document.querySelectorAll('.history-item-content').forEach(el => {
+                if (el.parentElement.id !== `item-${id}`) el.style.transform = 'translateX(0)';
+            });
+        };
+
+        window.handleTouchMove = (e, id) => {
+            const x = e.touches[0].clientX;
+            const diff = touchStartX - x;
+            const content = document.querySelector(`#item-${id} .history-item-content`);
+            if (diff > 0) { // 左スワイプ
+                const translate = Math.min(diff, 80);
+                content.style.transform = `translateX(-${translate}px)`;
+            } else { // 右戻し
+                content.style.transform = 'translateX(0)';
+            }
+        };
+
+        window.handleTouchEnd = (e, id) => {
+            const content = document.querySelector(`#item-${id} .history-item-content`);
+            const x = e.changedTouches[0].clientX;
+            const diff = touchStartX - x;
+            if (diff > 40) {
+                content.style.transform = 'translateX(-80px)';
+            } else {
+                content.style.transform = 'translateX(0)';
+            }
+        };
+
+        function initCalendar() {
+            const el = document.getElementById('calendar'); if (!el) return; 
+            el.innerHTML = '';
+            const cal = new FullCalendar.Calendar(el, {
+                initialView: 'dayGridMonth', height: 'auto', locale: state.lang,
+                headerToolbar: { left: 'prev', center: 'title', right: 'next' },
+                events: state.records.map(r => ({ title: `${r.type==='expense'?'-':'+'}¥${r.amount}`, start: r.date, color: r.type==='expense'?'#f43f5e':'#10b981' }))
+            });
+            cal.render();
+        }
+
+        function showToast(m) { const t = document.getElementById('toast'); t.innerText = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2000); }
+
+        init();
+    </script>
+</body>
+</html>
